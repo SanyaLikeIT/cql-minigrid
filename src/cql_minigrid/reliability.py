@@ -4,6 +4,7 @@ Run: python -m cql_minigrid.reliability
 """
 import argparse
 import csv
+from importlib.metadata import version
 import json
 import math
 from pathlib import Path
@@ -105,15 +106,16 @@ def report(study, runs, keys, reports):
                                         [r for r in runs if r['candidate']=='baseline'])})
     result = {'training_seeds':SEEDS, 'runs':runs, 'aggregate':rows, 'paired_differences':contrasts,
               'experimental_unit':'independently trained model; episodes are repeated observations',
+              'statistics_library':{'scipy':version('scipy')},
               'interval':'unadjusted two-sided 95% Student t interval across models; no clipping',
               'conditional_lengths':'exclude models without successes only for conditional length statistics'}
     write_json(output/'summary.json', result)
     fields = [*keys, 'seed', *METRICS, 'checkpoint', 'checkpoint_sha256', 'evaluation_file']
     with (output/'per_run.csv').open('w',newline='') as file:
-        writer=csv.DictWriter(file,fieldnames=fields);writer.writeheader()
+        writer=csv.DictWriter(file,fieldnames=fields,lineterminator="\n");writer.writeheader()
         for run in runs:writer.writerow({k:run['metrics'][k] if k in METRICS else run[k] for k in fields})
     with (output/'statistics.csv').open('w',newline='') as file:
-        writer=csv.DictWriter(file,fieldnames=[*keys,'metric','n','mean','std','median','minimum','maximum','ci95_low','ci95_high']);writer.writeheader()
+        writer=csv.DictWriter(file,fieldnames=[*keys,'metric','n','mean','std','median','minimum','maximum','ci95_low','ci95_high'],lineterminator='\n');writer.writeheader()
         for row in rows:
             for metric in METRICS:
                 stat=row[metric];ci=stat['ci95'] or [None,None]
@@ -138,7 +140,8 @@ def run(root, reports, archive=None):
         previous_seconds=max(previous_seconds,read(root/'session_timing.json')['completed_session_seconds'])
     seed_everything(0)
     config=read('configs/main.json')['offline']
-    seeds=read('configs/seeds.json');seeds['offline_training']=SEEDS
+    seeds=read('configs/seeds.json')
+    if seeds['offline_training']!=SEEDS:raise ValueError('Training seed file must match the fixed ten-seed protocol')
     datasets={name:Path(path) for name,path in {
         'strong':'artifacts/final/datasets/strong.npz', 'mixed':'artifacts/final/datasets/mixed.npz',
         'mixed_balanced':'artifacts/ablation/datasets/mixed_balanced.npz',

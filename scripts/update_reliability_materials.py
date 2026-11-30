@@ -1,5 +1,6 @@
 """Generate measured result prose after the full ten-seed study completes."""
 import json
+import os
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -7,12 +8,23 @@ def read(p):return json.loads((ROOT/p).read_text())
 
 
 def update():
+    os.chdir(ROOT)
     complete=read('reports/reliability/complete.json')
     assert complete['status']=='complete'
     baseline=read('reports/reliability/baseline/summary.json')
     historical=read('reports/summary.json')
     ablation=read('reports/reliability/ablation/summary.json')
     nav=read('reports/reliability/navigation/summary.json')
+    from cql_minigrid.experiments import export_checkpoint_replays
+    import shutil
+    best=read('artifacts/reliability/navigation/best.json')
+    original=next(r for r in baseline['runs'] if r['dataset']=='mixed' and r['method']=='cql' and r['seed']==best['seed'])
+    demo_root=ROOT/'artifacts/reliability/navigation'
+    demo_reports=ROOT/'reports/reliability/navigation/demos';demo_reports.mkdir(parents=True,exist_ok=True)
+    for name,path in [('improved',ROOT/'artifacts/reliability/navigation/best.pt'),('baseline',ROOT/original['checkpoint'])]:
+        export_checkpoint_replays(demo_root,name,'cql',path.relative_to(ROOT),20000,{'training_seed':best['seed']})
+    for path in (demo_root/'replays').iterdir():
+        if path.is_file():shutil.copy2(path,demo_reports/path.name)
     lines=['# Ten-seed measured results','',
         'Training seeds 0–9 are the independent experimental units. All intervals',
         'are unadjusted 95% Student t intervals across models, conditional on the',
@@ -32,7 +44,13 @@ def update():
         lines.append(f"| {r['dataset']} | {r['contrast']} | {100*s['mean']:+.2f} | {100*s['std']:.2f} | [{100*lo:+.2f}, {100*hi:+.2f}] |")
         finding='the interval includes zero' if lo<=0<=hi else ('the interval is above zero' if lo>0 else 'the interval is below zero')
         conclusion.append(f"{r['dataset']} {r['contrast']}: {finding}.")
+    balanced_dqn=next(r for r in ablation['aggregate'] if r['dataset']=='mixed_balanced' and r['method']=='cql' and r['alpha']==0)
+    balanced_cql=next(r for r in ablation['aggregate'] if r['dataset']=='mixed_balanced' and r['method']=='cql' and r['alpha']==1)
     lines+=['',*conclusion,'','These exploratory comparisons do not establish universal superiority.','',
+            '## Alpha and data-composition sensitivity','',
+            f"On transition-balanced data, DQN (alpha=0) has {100*balanced_dqn['success_rate']['mean']:.2f}% mean success, versus {100*balanced_cql['success_rate']['mean']:.2f}% for CQL alpha=1. This condition favors DQN, despite its larger training-seed variability.",
+            'All alpha values were declared before the study. These test results do not select a new baseline alpha.','',
+            (ROOT/'reports/reliability/ablation/results_table.md').read_text().strip(),'',
             '## Fresh navigation test','',
             '| Policy | Success mean ± sample SD % | 95% t CI % | Collision % | Timeout % | Stall % | Successful actions |',
             '|---|---:|---|---:|---:|---:|---:|']
@@ -63,6 +81,10 @@ def update():
         f"The completed extension contains 60 baseline models, 130 alpha-study conditions,\n80 navigation candidates and 4,000 fresh navigation test episodes.\n"+
         f"It reuses {complete['reused_models']} checkpoints and trains {complete['newly_trained_models']} additional models.\n"+
         '[Measured results, confidence intervals and historical comparison](docs/reliability_results.md).\n\n'+marker)
+    text=text.replace('[Improved MP4](reports/reliability/navigation/demos/improved.mp4)', '[Improved MP4](reports/navigation/demos/improved.mp4)')
+    text=text.replace('transitions, and a 0.005 training step cost.', 'transitions, and comparisons of training step costs 0, 0.002 and 0.005.')
+    if '| `artifacts/reliability/` |' not in text:
+        text=text.replace('| `artifacts/final/` |','| `artifacts/reliability/` | Ten-seed checkpoints, raw evaluations, progress, numerical identity, and validation test lock |\n| `artifacts/final/` |')
     text=text.replace('artifacts/navigation-geometry/best.pt','artifacts/reliability/navigation/best.pt').replace('artifacts/navigation-geometry/evaluation-config.json','artifacts/reliability/navigation/evaluation-config.json').replace('the 200 fresh test seeds','the 200 new test seeds 40000–40199')
     p.write_text(text)
     ru=['ПРОЕКТ: OFFLINE REINFORCEMENT LEARNING В MINIGRID','',
@@ -86,6 +108,27 @@ def update():
         'BC обучается классифицировать записанное действие через cross-entropy.',
         'Оба признака завершения блокируют bootstrap. Математика алгоритмов',
         'при расширении числа сидов не изменялась.','',
+        'ДЕТАЛИ НАБЛЮДЕНИЙ И СБОРА','',
+        '832 компонента карты: 64 клетки по 13 признаков (one-hot типа объекта',
+        'и нормализованные цвет/состояние). Затем четыре компонента направления',
+        'и elapsed_steps/256. JSON-схема фиксирует порядок и размеры признаков.',
+        'PPO обучался в восьми средах: rollout 256 шагов, batch 256, четыре эпохи,',
+        'learning rate 0.0003, gamma 0.99 и entropy coefficient 0.03.',
+        'Промежуточный checkpoint содержит 10240 шагов, финальный — 401408:',
+        'целевые бюджеты округляются до завершённых rollout. При обучении PPO',
+        'использовалось shaping: исходная награда + 0.2 × уменьшение расстояния',
+        'Манхэттена до цели − 0.005. Записанные offline-награды и оценка политик',
+        'используют исходные награды окружения. PPO — источник фиксированных',
+        'данных с одним обучающим сидом, а не дополнительная группа из 10 моделей.',
+        'В Mixed источник выбирается на целый эпизод с вероятностями',
+        '0.50/0.25/0.25. Более длинные эпизоды финального PPO дают 93.8% переходов.',
+        'Balanced задаёт квоты именно переходов; эпизоды сохраняются целиком.',
+        'NPZ хранит observation/action/reward/next_observation, terminated/truncated,',
+        'счётчики elapsed_steps, episode_id, источник и сиды окружения/политики.',
+        'JSON-метаданные сохраняют эпизодную provenance и контрольные суммы.',
+        'Последний переход хранит фактическое финальное наблюдение, а оба флага',
+        'завершения учитываются отдельно. Длины файлов могут слегка превышать',
+        'целевой бюджет, чтобы не обрезать заключительный эпизод.','',
         'ДАННЫЕ И ПРОТОКОЛ','',
         'PPO собрал исходные strong/mixed файлы с 200035/200019 переходами.',
         'Balanced содержит 200025 переходов с квотами 50/25/25% по переходам.',
@@ -145,6 +188,11 @@ def update():
         'scripts — воспроизводимое построение графиков/PDF и аудит полноты.',
         'tests — существующие проверки и регрессии статистики/разделения сидов.',
         'Незавершённые запуски возобновляются прежней командой runner. Файлы',
+        'Градиент ограничен нормой 10. Offline checkpoint включает optimizer,',
+        'target network, batch RNG и состояния Python/NumPy/PyTorch. Такой resume',
+        'проверяется на точное совпадение с непрерывным CPU-обучением. PPO',
+        'восстанавливает optimizer, но начинает эпизоды заново; его продолжение',
+        'не является побитовым повторением непрерывного сбора.',
         'checkpoint и JSON записываются атомарно; несовместимые config, данные',
         'или численный код отклоняются. CPU и один поток сохранены для сравнения.',
         'Notebook использует реальные функции потерь проекта на синтетическом',

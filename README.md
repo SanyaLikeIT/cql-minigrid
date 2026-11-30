@@ -26,7 +26,7 @@ The original study compares 200,035 strong PPO transitions and 200,019 mixed
 transitions from final PPO, early PPO, and random actions. A second study
 controls transition proportions and sweeps CQL alpha. Navigation fine-tuning
 adds 50 geometry features derived from the existing observation, 50,012 guided
-transitions, and a 0.005 training step cost. The deployed policy chooses a
+transitions, and comparisons of training step costs 0, 0.002 and 0.005. The deployed policy chooses a
 network action directly; it does not call the demonstration planner.
 
 ## Current ten-seed reliability study
@@ -46,6 +46,13 @@ checkpoint reuse, model-level confidence intervals, paired comparisons, and the
 new navigation test seeds 40000–40199. Historical three-seed results below remain
 unchanged. Do not resume a frozen three-seed matrix with an expanded seed list;
 the extension runner imports compatible checkpoints into a separate study.
+
+## Expanded measured results
+
+The completed extension contains 60 baseline models, 130 alpha-study conditions,
+80 navigation candidates and 4,000 fresh navigation test episodes.
+It reuses 81 checkpoints and trains 161 additional models.
+[Measured results, confidence intervals and historical comparison](docs/reliability_results.md).
 
 ## Historical three-seed results
 
@@ -111,14 +118,14 @@ Dependencies are declared in `pyproject.toml`; training and evaluation use CPU.
 The final distribution includes the selected checkpoint and evaluation config:
 
 ```sh
-.venv/bin/python -m cql_minigrid replay --method cql --checkpoint artifacts/navigation-geometry/best.pt --format mp4 --output artifacts/manual/improved.mp4
-.venv/bin/python -m cql_minigrid evaluate --method cql --checkpoint artifacts/navigation-geometry/best.pt --config artifacts/navigation-geometry/evaluation-config.json --output artifacts/manual/evaluation.json
+.venv/bin/python -m cql_minigrid replay --method cql --checkpoint artifacts/reliability/navigation/best.pt --format mp4 --output artifacts/manual/improved.mp4
+.venv/bin/python -m cql_minigrid evaluate --method cql --checkpoint artifacts/reliability/navigation/best.pt --config artifacts/reliability/navigation/evaluation-config.json --output artifacts/manual/evaluation.json
 ```
 
 Open `artifacts/manual/improved.mp4` to view the rollout. The first command uses
-demonstration seed 20000; the second evaluates the 200 fresh test seeds.
+demonstration seed 20000; the second evaluates the 200 new test seeds 40000–40199.
 The saved demonstration can also be viewed directly in
-`reports/navigation/demos/improved.mp4` without installing Python.
+`reports/reliability/navigation/demos/improved.mp4` without installing Python.
 
 ## Validation and reproduction
 
@@ -170,6 +177,7 @@ experiments or rewrite their measurements.
 | `scripts/` | Report rendering, source audit, and release asset packaging |
 | `docs/` | Proposal requirements and experimental protocols |
 | `reports/` | Final tables, plots, audits, controls, and gameplay recordings |
+| `artifacts/reliability/` | Ten-seed checkpoints, raw evaluations, progress, numerical identity, and validation test lock |
 | `artifacts/final/` | Original frozen datasets, two PPO checkpoints, 18 offline checkpoints, and full evaluations |
 | `artifacts/ablation/` | Transition-balanced dataset, 39 study checkpoints, and full evaluations |
 | `artifacts/navigation-guided/datasets/` | Frozen teacher NPZ and episode provenance |

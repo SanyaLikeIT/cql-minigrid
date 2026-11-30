@@ -1,5 +1,6 @@
 """Audit complete ten-seed matrices against checkpoints and raw episode records."""
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -38,6 +39,23 @@ def verify(project):
     historical=json.loads((project/'artifacts/reliability/historical_hashes.json').read_text())
     for name,expected in historical.items():
         assert sha256(project/name)==expected,('Historical artifact changed',name)
+    # Re-evaluation with navigation instrumentation must preserve historical outcomes.
+    def compare(old,new,keys):
+        current={tuple(r[k] for k in keys):r for r in new}
+        for previous in old:
+            actual=current[tuple(previous[k] for k in keys)]
+            for metric,value in previous['metrics'].items():
+                observed=actual['metrics'][metric]
+                assert (observed is None and value is None) or (observed is not None and value is not None and math.isclose(observed,value,rel_tol=1e-12,abs_tol=1e-12)),('Historical outcome changed',keys,metric)
+    for study,filename,keys in [('baseline','reports/summary.json',('dataset','method','seed')),
+                                ('ablation','reports/ablation/summary.json',('dataset','method','alpha','seed'))]:
+        old=json.loads((project/filename).read_text())['runs']
+        new=json.loads((root/study/'summary.json').read_text())['runs']
+        compare(old,new,keys)
+    validation=json.loads((root/'navigation_validation/summary.json').read_text())['runs']
+    for filename in ['reports/navigation/summary.json','reports/navigation/controls/mixed_penalty.json',
+                     'reports/navigation/controls/guided_without_features.json']:
+        compare(json.loads((project/filename).read_text())['validation_runs'],validation,('candidate','seed'))
     identity=json.loads((project/'artifacts/reliability/identity.json').read_text())
     files={'strong':'artifacts/final/datasets/strong.npz','mixed':'artifacts/final/datasets/mixed.npz',
            'mixed_balanced':'artifacts/ablation/datasets/mixed_balanced.npz','guided':'artifacts/navigation-guided/datasets/guided.npz'}

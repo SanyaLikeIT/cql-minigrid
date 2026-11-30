@@ -25,7 +25,8 @@ def render(root):
         keys={'baseline':['dataset','method'],'ablation':['dataset','method','alpha'],
               'navigation':['candidate'],'navigation_validation':['candidate']}[study]
         metrics=['success_rate','collision_rate','timeout_rate','return_mean',
-                 'successful_steps_mean','stall_rate','max_stationary_steps_mean']
+                 'successful_steps_mean','stall_rate','max_stationary_steps_mean',
+                 'max_stationary_steps_max','max_stationary_steps_median']
         fig,axes=plt.subplots(3,3,figsize=(15,13),layout='constrained')
         for ax,metric in zip(axes.flat,metrics):
             for i,row in enumerate(rows):
@@ -33,8 +34,12 @@ def render(root):
                 if stat['mean'] is None:continue
                 scale=100 if metric.endswith('_rate') else 1
                 color=COLORS.get(row.get('method'),'#79504B')
-                mean=stat['mean']*scale;ci=np.array(stat['ci95'])*scale
-                ax.errorbar(i,mean,yerr=[[mean-ci[0]],[ci[1]-mean]],fmt='o',capsize=3,color=color)
+                mean=stat['mean']*scale
+                if stat['ci95'] is not None:
+                    ci=np.array(stat['ci95'])*scale
+                    ax.errorbar(i,mean,yerr=[[mean-ci[0]],[ci[1]-mean]],fmt='o',capsize=3,color=color)
+                else:
+                    ax.plot(i,mean,'o',color=color)
                 values=[r['metrics'][metric]*scale for r in runs
                         if all(r[k]==row[k] for k in keys) and r['metrics'][metric] is not None]
                 ax.scatter(i+np.linspace(-.12,.12,len(values)),values,s=12,color=color,alpha=.65)
@@ -67,7 +72,7 @@ def render(root):
         import csv
         contrasts=result['paired_differences']
         with (folder/'paired_differences.csv').open('w',newline='') as f:
-            w=csv.writer(f);w.writerow(['dataset','alpha','contrast','metric','n','mean','std','ci95_low','ci95_high'])
+            w=csv.writer(f,lineterminator="\n");w.writerow(['dataset','alpha','contrast','metric','n','mean','std','ci95_low','ci95_high'])
             for c in contrasts:
                 for metric,stat in c['statistics'].items():
                     w.writerow([c.get('dataset'),c.get('alpha'),c['contrast'],metric,stat['n'],stat['mean'],stat['std'],*(stat['ci95'] or [None,None])])

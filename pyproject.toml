@@ -16,7 +16,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest==9.1.1"]
 notebook = ["ipykernel==7.4.0"]
-presentation = ["reportlab==5.1.1", "pymupdf==2.1"]
+presentation = ["reportlab==4.5.1", "pymupdf==1.26.7"]
 
 [project.scripts]
 cql-minigrid = "cql_minigrid.cli:main"

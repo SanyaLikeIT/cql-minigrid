@@ -4,10 +4,13 @@ import io
 import json
 from pathlib import Path
 import textwrap
+import os
+import pymupdf
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 import numpy as np
 from PIL import Image
 from reportlab.lib.colors import HexColor
@@ -23,6 +26,8 @@ FONTS=ROOT/'scripts/assets/fonts'
 for name,file in [('Body','OpenSans-Regular.ttf'),('Bold','OpenSans-Bold.ttf'),
                   ('Title','LiberationSerif-Regular.ttf'),('TitleBold','LiberationSerif-Bold.ttf')]:
     pdfmetrics.registerFont(TTFont(name,str(FONTS/file)))
+    font_manager.fontManager.addfont(str(FONTS/file))
+plt.rcParams['font.family']='Open Sans'
 
 
 def read(name):return json.loads((ROOT/name).read_text())
@@ -32,7 +37,7 @@ def build(output):
     ablation=read('reports/reliability/ablation/summary.json')
     navigation=read('reports/reliability/navigation/summary.json')
     complete=read('reports/reliability/complete.json')
-    c=canvas.Canvas(str(output),pagesize=(W,H),pageCompression=1,invariant=1)
+    c=canvas.Canvas(str(output),pagesize=(W,H),pageCompression=1,invariant=1,initialFontName='Body',initialFontSize=18)
     c.setTitle('CQL in MiniGrid: learning and reliability across ten seeds')
     def text(x,y,value,size=21,font='Body',color=FG):
         c.setFillColor(HexColor(color));c.setFont(font,size)
@@ -95,6 +100,10 @@ def build(output):
     text(50,320,'Conservative Q-Learning',25)
     text(50,380,'From three training seeds to ten',22)
     text(50,425,'Learn from recorded experience. Test the learned policy.',18)
+    image=ROOT/'reports/reliability/navigation/demos/improved.gif'
+    if image.exists():
+        with Image.open(image) as frame:
+            c.drawImage(ImageReader(frame.convert('RGB')),645,190,245,245)
     page('From experience to action')
     bullets(['Observe the objects, agent direction and elapsed time.',
              'Choose left, right or forward, then receive a reward.',
@@ -117,10 +126,11 @@ def build(output):
                r'$\mathcal{L}_{TD}=\mathbb{E}_{(s,a_D,r,s^{\prime},d)\sim\mathcal{D}}[\operatorname{Huber}(Q_\theta(s,a_D)-y)]$',
                r'$\mathcal{L}_{C}=\mathbb{E}_{(s,a_D)\sim\mathcal{D}}[\log\sum_{b\in\mathcal{A}}\exp Q_\theta(s,b)-Q_\theta(s,a_D)]$',
                r'$\mathcal{L}_{CQL}=\mathcal{L}_{TD}+\alpha\mathcal{L}_{C}$']
+    plt.rcParams['pdf.fonttype']=42
     fig=plt.figure(figsize=(13,6),facecolor=BG)
     for y,e in zip([.82,.60,.38,.16],equations):fig.text(.04,y,e,fontsize=23,color=FG)
-    stream=io.BytesIO();fig.savefig(stream,format='png',dpi=200,facecolor=BG);plt.close(fig);stream.seek(0)
-    c.drawImage(ImageReader(stream),30,50,900,440,preserveAspectRatio=True,anchor='c')
+    stream=io.BytesIO();fig.savefig(stream,format='pdf',facecolor=BG);plt.close(fig)
+    formula_pdf=stream.getvalue()
     page('Conservative Q-Learning')
     bullets(['DQN fits recorded actions to temporal-difference targets.',
              'CQL adds a penalty for high values on unsupported actions.',
@@ -150,9 +160,17 @@ def build(output):
         lines.append(f"{r['dataset'].capitalize()}: CQL − BC = {100*stat['mean']:+.1f} pp; 95% CI [{100*lo:+.1f}, {100*hi:+.1f}].")
     improved=next(r for r in navigation['aggregate'] if r['candidate']!='baseline')
     lines.append(f"Improved navigation: {100*improved['success_rate']['mean']:.1f}% mean success; range {100*improved['success_rate']['minimum']:.1f}–{100*improved['success_rate']['maximum']:.1f}%.")
-    lines.append('Results depend on data composition and alpha; ten seeds do not establish universal superiority.')
+    balanced_dqn=next(r for r in ablation['aggregate'] if r['dataset']=='mixed_balanced' and r['method']=='cql' and r['alpha']==0)
+    balanced_cql=next(r for r in ablation['aggregate'] if r['dataset']=='mixed_balanced' and r['method']=='cql' and r['alpha']==1)
+    lines.append(f"Balanced data: DQN {100*balanced_dqn['success_rate']['mean']:.1f}% versus CQL (alpha=1) {100*balanced_cql['success_rate']['mean']:.1f}%. CQL is not universally superior.")
     bullets(lines,size=20)
     c.save()
+    temporary=output.with_suffix('.tmp.pdf')
+    with pymupdf.open(output) as document:
+        with pymupdf.open(stream=formula_pdf,filetype='pdf') as formula:
+            document[4].show_pdf_page(pymupdf.Rect(30,50,930,490),formula,0)
+        document.save(temporary,garbage=4,deflate=True)
+    os.replace(temporary,output)
 
 
 if __name__=='__main__':
